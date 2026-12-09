@@ -101,6 +101,9 @@ web/mde.css
 web/mde.html
 web/mde.js
 web/msg.html
+web/nui.css
+web/nui.html
+web/nui.js
 web/opds.xml
 web/rups.css
 web/rups.html

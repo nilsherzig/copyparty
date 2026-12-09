@@ -192,6 +192,7 @@ class HttpSrv(object):
             "md",
             "mde",
             "msg",
+            "nui",
             "rups",
             "shares",
             "splash",

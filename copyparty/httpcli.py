@@ -1530,6 +1530,9 @@ class HttpCli(object):
 
                     return self.tx_404(True)
 
+                if self._nui_gate_ok():
+                    return self.tx_nui_gate(200)
+
                 self.uparam["h"] = ""
 
         if "smsg" in self.uparam:
@@ -6031,6 +6034,9 @@ class HttpCli(object):
                 rc = 401
                 self.out_headers["WWW-Authenticate"] = self.args.bauth_q
 
+        if rc == 403 and self._nui_gate_ok():
+            return self.tx_nui_gate(rc)
+
         t = t.format(self.args.SR)
         qv = quotep(self.vpaths) + self.ourlq()
         html = self.j2s(
@@ -7382,6 +7388,9 @@ class HttpCli(object):
             if not self.can_read:
                 raise Pebkac(401, "OPDS requires read permission")
             is_js = is_ls = False
+        elif self._use_nui():
+            tpl = "nui"
+            is_js = True
 
         vf = vn.flags
         ls_ret = {
@@ -7413,6 +7422,7 @@ class HttpCli(object):
             "title": html_escape("%s %s" % (self.args.bname, self.vpath), crlf=True),
             "srv_info": srv_infot,
             "dtheme": self.args.theme,
+            "nui_un": bool(self.args.usernames),
         }
 
         if self.args.js_browser:
@@ -8119,6 +8129,29 @@ class HttpCli(object):
 
         html = self.j2s(tpl, **j2a)
         self.reply(html.encode("utf-8", "replace"))
+        return True
+
+    def _use_nui(self) -> bool:
+        # nui: the redesigned browser; cookie cpui=c selects the classic one
+        return "b" not in self.uparam and (
+            "nui" in self.uparam or self.cookies.get("cpui") != "c"
+        )
+
+    def _nui_gate_ok(self) -> bool:
+        # plain page loads only; api calls and downloads keep the upstream reply
+        return not (set(self.ouparam) - set(["nui"])) and self._use_nui()
+
+    def tx_nui_gate(self, status: int) -> bool:
+        # nui without a listing; the page shows the login or the no-access state
+        html = self.j2s(
+            "nui",
+            cgv1=self.vn.js_htm,
+            cgv={"ls0": None, "acct": self.uname, "perms": []},
+            title=html_escape(self.args.bname, crlf=True),
+            srv_info="",
+            nui_un=bool(self.args.usernames),
+        )
+        self.reply(html.encode("utf-8", "replace"), status=status)
         return True
 
 

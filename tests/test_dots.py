@@ -33,6 +33,7 @@ class TestDots(unittest.TestCase):
         super(TestDots, self).__init__(*a, **ka)
         self.is_dut = True
         self.j2_brw = None
+        self.j2_nui = None
 
     def setUp(self):
         self.conn: Optional[tu.VHttpConn] = None
@@ -55,7 +56,10 @@ class TestDots(unittest.TestCase):
             with open("%s/../copyparty/web/browser.html" % (zs,), "rb") as f:
                 zs = f.read().decode("utf-8")
             self.j2_brw = J2_ENV.from_string(zs)
+            with open("%s/../copyparty/web/nui.html" % (os.path.dirname(__file__),), "rb") as f:
+                self.j2_nui = J2_ENV.from_string(f.read().decode("utf-8"))
         self.conn.hsrv.j2["browser"] = self.j2_brw
+        self.conn.hsrv.j2["nui"] = self.j2_nui
 
     def test_dots(self):
         td = os.path.join(self.td, "vfs")
