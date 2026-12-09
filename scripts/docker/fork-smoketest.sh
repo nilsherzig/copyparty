@@ -1,5 +1,5 @@
 #!/bin/bash
-# smoketest for an image built from Dockerfile.fork; usage: fork-smoketest.sh IMAGE
+# smoketest for the image from `nix build .#image`; usage: fork-smoketest.sh IMAGE
 # with E2E=1 it also runs tests/e2e/nui.js (needs node + playwright)
 set -euo pipefail
 img=$1

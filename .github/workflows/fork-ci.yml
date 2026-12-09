@@ -45,51 +45,32 @@ jobs:
       - id: v
         run: |
           v=$(python3 -c "exec(open('copyparty/__version__.py').read()); print(S_VERSION)")
-          echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=$v-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: cachix/install-nix-action@v31
 
-      # the base image is the upstream release this tree is based on
-      - name: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: scripts/docker/Dockerfile.fork
-          build-args: BASE=copyparty/ac:${{ steps.v.outputs.version }}
-          platforms: linux/amd64
-          load: true
-          tags: copyparty-fork:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # image with only copyparty's runtime closure, see contrib/package/nix/image
+      - run: nix build .#image -L
+      - run: docker load < result
 
       - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
-      - run: E2E=1 scripts/docker/fork-smoketest.sh copyparty-fork:ci
-
-      - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/hovudstraum' || github.ref == 'refs/heads/main')
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: E2E=1 scripts/docker/fork-smoketest.sh copyparty:latest
 
       - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/hovudstraum' || github.ref == 'refs/heads/main')
         id: push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: scripts/docker/Dockerfile.fork
-          build-args: BASE=copyparty/ac:${{ steps.v.outputs.version }}
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ steps.v.outputs.tag }}
-          cache-from: type=gha
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          skopeo() { nix shell --inputs-from . nixpkgs#skopeo -c skopeo "$@"; }
+          creds="$ACTOR:$GHCR_TOKEN"
+          skopeo copy --dest-creds "$creds" --digestfile digest docker-archive:result "docker://$IMAGE:latest"
+          skopeo copy --src-creds "$creds" --dest-creds "$creds" "docker://$IMAGE@$(cat digest)" "docker://$IMAGE:$TAG"
+          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
 
       # the digest as a commit status, readable without registry credentials
       - if: steps.push.outputs.digest

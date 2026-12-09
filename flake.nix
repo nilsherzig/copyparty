@@ -45,6 +45,10 @@
             copyparty-unstable-full
             ;
           default = self.packages.${system}.copyparty;
+        }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          # container image from this tree, see contrib/package/nix/image
+          image = pkgs.callPackage ./contrib/package/nix/image { };
         };
 
         formatter = pkgs.nixfmt-tree;
