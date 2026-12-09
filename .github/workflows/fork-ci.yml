@@ -38,6 +38,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      statuses: write
     steps:
       - uses: actions/checkout@v5
 
@@ -76,6 +77,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/hovudstraum' || github.ref == 'refs/heads/main')
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -88,3 +90,13 @@ jobs:
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ steps.v.outputs.tag }}
           cache-from: type=gha
+
+      # the digest as a commit status, readable without registry credentials
+      - if: steps.push.outputs.digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state=success -f context=image -f description="$DIGEST" \
+            -f target_url="https://github.com/$GITHUB_REPOSITORY/pkgs/container/copyparty"
