@@ -1,0 +1,41 @@
+# copyparty from this tree on gcr.io/distroless/python3 (no shell), with a
+# static ffmpeg/ffprobe. Web deps come from the release wheel of VERSION.
+# docker build -f scripts/docker/Dockerfile.distroless .
+ARG VERSION=1.20.29
+
+FROM mwader/static-ffmpeg:8.0.1 AS ffmpeg
+
+# same python minor version and debian release as the runtime image
+FROM python:3.13-slim-trixie AS build
+ARG VERSION
+RUN pip install --no-cache-dir --no-compile --target /app \
+        copyparty==${VERSION} jinja2 pillow argon2-cffi
+COPY copyparty /src/copyparty
+RUN set -e; \
+    d=/app/copyparty; \
+    mv $d/web/deps /deps; \
+    rm -rf $d /src/copyparty/web/deps; \
+    mv /src/copyparty $d; \
+    mv /deps $d/web/deps; \
+    cd $d/web; \
+    rm -f Makefile* dbg-*; \
+    find . -path ./deps -prune -o -type f \( -name '*.js' -o -name '*.css' \) -print0 | xargs -0 gzip -9; \
+    rm -rf /app/bin; \
+    python3 -m compileall -qj4 /app; \
+    find $d/web -name __pycache__ -prune -exec rm -rf {} +; \
+    mkdir -p /root/z /root/w /root/cfg /root/state /root/tmp; \
+    printf '[global]\n  chdir: /w\n  no-crt\n\n%% /cfg\n' > /root/z/initcfg
+
+FROM gcr.io/distroless/python3-debian13
+LABEL org.opencontainers.image.source="https://github.com/nilsherzig/copyparty"
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
+COPY --from=build /app /app
+COPY --from=build --chmod=0777 /root/w /w
+COPY --from=build --chmod=0777 /root/cfg /cfg
+COPY --from=build --chmod=0777 /root/state /state
+COPY --from=build --chmod=1777 /root/tmp /tmp
+COPY --from=build /root/z /z
+ENV PYTHONPATH=/app XDG_CONFIG_HOME=/cfg
+WORKDIR /state
+EXPOSE 3923
+ENTRYPOINT ["/usr/bin/python3", "-m", "copyparty", "-c", "/z/initcfg"]
