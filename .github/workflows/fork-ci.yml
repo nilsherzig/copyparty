@@ -1,0 +1,90 @@
+name: fork-ci
+
+on:
+  push:
+    branches: [hovudstraum, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/nilsherzig/copyparty
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.x"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install jinja2
+      - run: python -m unittest discover -s tests -v
+      - run: node --check copyparty/web/nui.js
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: v
+        run: |
+          v=$(python3 -c "exec(open('copyparty/__version__.py').read()); print(S_VERSION)")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=$v-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      # the base image is the upstream release this tree is based on
+      - name: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: scripts/docker/Dockerfile.fork
+          build-args: BASE=copyparty/ac:${{ steps.v.outputs.version }}
+          platforms: linux/amd64
+          load: true
+          tags: copyparty-fork:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: E2E=1 scripts/docker/fork-smoketest.sh copyparty-fork:ci
+
+      - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/hovudstraum' || github.ref == 'refs/heads/main')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/hovudstraum' || github.ref == 'refs/heads/main')
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: scripts/docker/Dockerfile.fork
+          build-args: BASE=copyparty/ac:${{ steps.v.outputs.version }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ steps.v.outputs.tag }}
+          cache-from: type=gha
